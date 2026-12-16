@@ -8,7 +8,11 @@
  *   TENANT_ID, CLIENT_ID, CLIENT_SECRET  → application Microsoft Entra « JLM Site Formulaires »
  *   TURNSTILE_SECRET                     → clé secrète du widget Turnstile
  *   SETUP_TOKEN                          → protège la route d'installation des listes SharePoint
- * Variables (wrangler.toml) : SENDER, RECIPIENT, ALLOWED_ORIGINS, DRY_RUN, SP_SITE_ID, SP_LISTES
+ *   ELEADERS_KEY                         → clé partagée avec eleaders.ma (variable SITE_SIGNUP_KEY côté plateforme)
+ * Variables (wrangler.toml) : SENDER, RECIPIENT, ALLOWED_ORIGINS, DRY_RUN, SP_SITE_ID, SP_LISTES, ELEADERS_URL
+ *
+ * eLeaders : les inscriptions DSFF et DSU sont aussi transmises à la plateforme eleaders.ma, qui crée le compte
+ * et envoie à l'inscrit une invitation « crée ton mot de passe ». Sans ELEADERS_URL / ELEADERS_KEY, étape ignorée.
  *
  * Tableaux SharePoint : chaque candidature est aussi enregistrée dans une liste SharePoint (une par formulaire),
  * CV rangé dans la bibliothèque « Documents » du site (dossier CV/<liste>). Sans SP_SITE_ID, cette étape est ignorée.
@@ -26,6 +30,8 @@ export interface Env {
   SP_SITE_ID?: string; // identifiant Graph du site SharePoint « Candidatures JLM »
   SP_LISTES?: string; // JSON { teamleader: "<id liste>", … } (rempli après POST /admin/setup)
   SETUP_TOKEN?: string;
+  ELEADERS_URL?: string; // ex. https://eleaders.ma/api/v1/public/site-signup
+  ELEADERS_KEY?: string;
 }
 
 type Champ = [nom: string, libelle: string, optionnel?: boolean];
@@ -241,6 +247,54 @@ async function enregistrer(
   return item.webUrl.replace(/\/[^/]+$/, `/DispForm.aspx?ID=${encodeURIComponent(item.id)}`);
 }
 
+// ——— eLeaders ———
+/** Formulaires qui créent un compte sur eleaders.ma. */
+const VERS_ELEADERS = new Set(['dsff', 'dsu']);
+type ResultatEleaders = 'CREATED' | 'RESENT' | 'EXISTS' | 'ERREUR' | null;
+
+/** Transmet l'inscription à eLeaders ; ne bloque jamais la candidature (renvoie ERREUR en cas d'échec). */
+async function transmettreEleaders(env: Env, cle: string, donnees: FormData): Promise<ResultatEleaders> {
+  if (!VERS_ELEADERS.has(cle) || !env.ELEADERS_URL || !env.ELEADERS_KEY) return null;
+  const champ = (nom: string) => String(donnees.get(nom) ?? '').trim();
+  try {
+    const r = await fetch(env.ELEADERS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Site-Key': env.ELEADERS_KEY },
+      body: JSON.stringify({
+        programme: cle,
+        prenom: champ('prenom').slice(0, 80),
+        nom: champ('nom').slice(0, 80),
+        email: champ('email'),
+        telephone: champ('telephone').slice(0, 30),
+        adresse: champ('adresse').slice(0, 500),
+        raison: champ('raison').slice(0, TEXTE_MAX),
+        membreJlm: champ('membre_jlm').slice(0, 10) || undefined,
+        equipe: champ('equipe').slice(0, 150) || undefined,
+        langue: champ('langue').slice(0, 20) || undefined,
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!r.ok) {
+      console.error(`eLeaders a refusé l'inscription (${r.status})`);
+      return 'ERREUR';
+    }
+    const d = (await r.json().catch(() => ({}))) as { data?: { statut?: string } };
+    const statut = d.data?.statut;
+    console.log(`eLeaders : ${statut ?? '?'} (${cle})`);
+    return statut === 'CREATED' || statut === 'RESENT' || statut === 'EXISTS' ? statut : 'ERREUR';
+  } catch (e) {
+    console.error('eLeaders injoignable : ' + String(e));
+    return 'ERREUR';
+  }
+}
+
+const NOTE_ELEADERS: Record<Exclude<ResultatEleaders, null>, string> = {
+  CREATED: '✓ Compte eLeaders créé : invitation « crée ton mot de passe » envoyée au candidat.',
+  RESENT: '✓ Compte eLeaders déjà créé mais pas encore activé : nouvelle invitation envoyée.',
+  EXISTS: 'ℹ️ Le candidat a déjà un compte eLeaders avec cet email : il a été invité à se connecter.',
+  ERREUR: '⚠️ Compte eLeaders non créé (erreur technique) : créer le compte à la main sur eleaders.ma.',
+};
+
 // ——— traitement ———
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
@@ -328,6 +382,9 @@ export default {
         console.error('SharePoint : ' + String(e));
       }
     }
+    // Compte eLeaders (DSFF, DSU) — pas en mode essai, pas pour un envoi suspect
+    const eleaders = !essai && !piege ? await transmettreEleaders(env, m![1], donnees) : null;
+
     const sujet = `${piege ? '[à vérifier] ' : ''}${def.sujet} — ${nomComplet}`;
     const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#0c0d0c">
 <h2 style="margin:0 0 12px">${echapper(def.sujet)}</h2>
@@ -335,6 +392,7 @@ export default {
 ${valeurs.map(([l, v]) => `<tr><td style="background:#f4f4f1;font-weight:bold;vertical-align:top;border:1px solid #e6e6e1">${echapper(l)}</td><td style="border:1px solid #e6e6e1;white-space:pre-wrap">${echapper(v)}</td></tr>`).join('\n')}
 </table>
 <p style="color:#5f625f;font-size:12px">${pieceJointe ? `CV joint : ${echapper(pieceJointe.name)}` : 'Pas de CV joint.'} · Envoyé depuis le site jlmalumni.com · Répondre à cet email écrit directement au candidat.</p>
+${eleaders ? `<p style="font-size:12px;color:${eleaders === 'ERREUR' ? '#a3261c' : '#1e6b3a'}">${echapper(NOTE_ELEADERS[eleaders])}</p>` : ''}
 ${lienTableau ? `<p style="font-size:12px"><a href="${echapper(lienTableau)}">Voir la candidature dans le tableau SharePoint « ${echapper(def.liste)} »</a></p>` : ''}${echecTableau ? `<p style="color:#a3261c;font-size:12px">⚠️ Candidature non enregistrée dans le tableau SharePoint (erreur technique) : à ajouter à la main.</p>` : ''}
 </div>`;
 

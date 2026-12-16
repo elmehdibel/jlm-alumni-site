@@ -124,3 +124,19 @@ Si l'enregistrement SharePoint échoue, l'email part quand même avec un avertis
 - Mode essai local : `npx wrangler dev --var DRY_RUN:1` (aucun email envoyé, aucun anti-spam).
 - Journal des erreurs : `npx wrangler tail`.
 - Coût : 0 € (Cloudflare Workers gratuit jusqu'à 100 000 requêtes/jour ; envoi via la licence Microsoft 365 existante).
+
+---
+
+## E. Lien avec eLeaders (inscriptions DSFF et DSU)
+
+Les formulaires **DSFF** et **DSU** créent aussi un compte sur https://eleaders.ma : l'inscrit reçoit un email
+« Finalise ton inscription » pour choisir son mot de passe. Les candidatures arrivent toujours par email et dans SharePoint ;
+l'email interne indique en bas si le compte eLeaders a été créé.
+
+1. Générer une clé (sur ton Mac) : `openssl rand -hex 32` → la copier, ne l'envoyer à personne.
+2. Côté site : `cd worker && npx wrangler secret put ELEADERS_KEY` → coller la clé.
+3. Côté eLeaders : dans `~/eleaders/.env.docker` sur le serveur, ajouter `SITE_SIGNUP_KEY=` suivi de la même clé,
+   puis redéployer le backend.
+4. `npx wrangler deploy` pour publier le worker (l'adresse d'eLeaders est dans `wrangler.toml` : `ELEADERS_URL`).
+
+Pour couper le lien : `npx wrangler secret delete ELEADERS_KEY` (ou vider `SITE_SIGNUP_KEY` côté eLeaders).

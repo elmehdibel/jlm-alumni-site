@@ -45,6 +45,7 @@ const t = {
   note: { fr: 'Tes informations sont utilisées uniquement pour traiter ton inscription.', ar: 'تُستعمل معلوماتك فقط لمعالجة طلب تسجيلك.' },
   okTitre: { fr: 'Inscription envoyée !', ar: 'تم إرسال طلبك!' },
   okTexte: { fr: "Merci ! L'équipe JLM Alumni revient vers toi très vite par email ou par téléphone.", ar: 'شكرًا لك! سيتواصل معك فريق JLM Alumni قريبًا عبر البريد الإلكتروني أو الهاتف.' },
+  okEleaders: { fr: "Merci ! Tu vas recevoir un email d'eLeaders, notre plateforme de formation : clique sur le lien pour créer ton mot de passe et accéder à ton espace. Pense à vérifier tes spams.", ar: 'شكرًا لك! ستتوصل برسالة من منصة eLeaders للتكوين: اضغط على الرابط لإنشاء كلمة المرور والولوج إلى فضائك. لا تنس التحقق من الرسائل غير المرغوب فيها.' },
   errChamps: { fr: 'Merci de compléter tous les champs (texte libre : 20 caractères minimum).', ar: 'المرجو ملء جميع الخانات (النص الحر: 20 حرفًا على الأقل).' },
   errBientot: { fr: `Les inscriptions ouvrent très bientôt. En attendant, écris-nous à ${contact.email}.`, ar: `يفتح التسجيل قريبًا جدًا. في انتظار ذلك، راسلنا على ${contact.email}.` },
   errEnvoi: { fr: `L'envoi n'a pas fonctionné. Réessaie dans un instant ou écris-nous à ${contact.email}.`, ar: `تعذّر الإرسال. أعد المحاولة بعد لحظة أو راسلنا على ${contact.email}.` },
@@ -122,7 +123,7 @@ const t = {
   <div class="ok" hidden>
     <span class="tick">✓</span>
     <h3>{tr(programme === 'alumni' ? t.okCandidature : t.okTitre, lang)}</h3>
-    <p>{tr(t.okTexte, lang)}</p>
+    <p>{tr(programme === 'dsff' || programme === 'dsu' ? t.okEleaders : t.okTexte, lang)}</p>
   </div>
 </div>
 
